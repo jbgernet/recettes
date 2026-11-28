@@ -657,6 +657,33 @@ function etapesDe(r) {
   };
 }
 
+/* ---------- Partage d'une recette en texte (mail, WhatsApp…) ---------- */
+// Reprend les quantités affichées à l'écran (portions choisies), sans les avis ni les commentaires
+function texteRecette(r) {
+  const base = num(r.portions);
+  const portions = base && S.open === r.titre && S.portions ? S.portions : base;
+  const ratio = base && portions ? portions / base : 1;
+  const ings = DATA.ingredients[r.titre] || [];
+  const { temps, etapes } = etapesDe(r);
+  const motsR = motsIngredients(r);
+  const L = [r.titre.toUpperCase()];
+  if (portions) L.push('Pour ' + fmt(portions) + ' ' + (r.unitePortions || 'portions') + (Math.abs(ratio - 1) > 0.001 ? ' (recette d\'origine : ' + fmt(base) + ')' : ''));
+  temps.forEach(t => L.push('Temps : ' + t));
+  if (ings.length) { L.push('', 'INGRÉDIENTS'); ings.forEach(g => L.push('- ' + plain(ligne(g, ratio)).replace(/\s+/g, ' ').trim())); }
+  if (etapes.length) { L.push('', 'PRÉPARATION'); etapes.forEach((e, k) => L.push((k + 1) + '. ' + plain(adapterTexte(e, ratio, motsR)))); }
+  const src = [r.source, /^https?:\/\//i.test(String(r.lien || '').trim()) ? r.lien.trim() : ''].filter(Boolean);
+  if (src.length) L.push('', 'Source : ' + src.join(' – '));
+  return L.join('\n');
+}
+async function partagerRecette() {
+  const r = rec(S.open);
+  if (!r) return;
+  const text = texteRecette(r);
+  try { if (navigator.share) { await navigator.share({ title: r.titre, text }); return; } } catch (e) { if (e.name === 'AbortError') return; }
+  try { await navigator.clipboard.writeText(text); toast('Recette copiée : collez-la dans un mail ou un message.', 4500); }
+  catch (e) { toast('Copie impossible sur ce téléphone.', 4500); }
+}
+
 /* ---------- Fiche recette ---------- */
 function renderRecipe() {
   const r = rec(S.open);
@@ -687,6 +714,7 @@ function renderRecipe() {
         <button class="tog ${perso.fav.includes(r.titre) ? 'on' : ''}" data-act="perso" data-k="fav">♥ Favori</button>
         <button class="tog ${perso.tester.includes(r.titre) ? 'on' : ''}" data-act="perso" data-k="tester">🔖 À tester</button>
         ${'wakeLock' in navigator ? `<button class="tog ${S.wake ? 'on' : ''}" data-act="wake">🔆 Écran allumé</button>` : ''}
+        <button class="tog" data-act="partager">📤 Partager</button>
         ${peutModifier(r) ? '<button class="tog" data-act="modifier">✏️ Modifier</button>' : ''}
       </div>
     </header>
@@ -1752,6 +1780,7 @@ const ACT = {
   saveProfil: () => saveProfil(),
   propDel: el => { propositions.splice(+el.dataset.i, 1); store.set('propositions', propositions); renderKeep(); },
   install: async () => { if (deferredPrompt) { deferredPrompt.prompt(); deferredPrompt = null; renderKeep(); } },
+  partager: () => partagerRecette(),
   shareApp: async () => {
     const url = location.origin + location.pathname;
     try { if (navigator.share) { await navigator.share({ title: 'Carnet de recettes', url }); return; } } catch (e) { if (e.name === 'AbortError') return; }
