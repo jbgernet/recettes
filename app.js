@@ -649,12 +649,17 @@ function noteEau(texte, html, r) {
   return `<div class="eau">💧 Quantité d'eau recalculée par règle de trois à partir des portions. Vérifiez qu'elle reste possible et pertinente${estThermomix(r) ? ' : le bol du Thermomix contient environ 2 litres au maximum, et l\'eau pour le Varoma ou le panier dépend surtout du temps de cuisson, pas des quantités' : ' (eau de cuisson, taille de la casserole…)'}.</div>`;
 }
 
+// « Temps : … » et, avant la première étape, « Pour 6 à 8 portions » / « Pour 18 bruns (…) » sont des informations, pas des étapes
+const RX_RENDEMENT = /^pour\s+(environ\s+)?\d[^.!?:]*$/i;
 function etapesDe(r) {
   const lignes = String(r.etapes || '').split('\n').map(s => s.trim()).filter(Boolean);
-  return {
-    temps: lignes.filter(l => /^temps\s*:/i.test(l)).map(l => l.replace(/^temps\s*:\s*/i, '')),
-    etapes: lignes.filter(l => !/^temps\s*:/i.test(l)).map(l => l.replace(/^\d+\s*[.)-]\s*/, ''))
-  };
+  const temps = [], infos = [], etapes = [];
+  lignes.forEach(l => {
+    if (/^temps\s*:/i.test(l)) temps.push(l.replace(/^temps\s*:\s*/i, ''));
+    else if (!etapes.length && l.length <= 90 && RX_RENDEMENT.test(l)) infos.push(l);
+    else etapes.push(l.replace(/^\d+\s*[.)-]\s*/, ''));
+  });
+  return { temps, infos, etapes };
 }
 
 /* ---------- Partage d'une recette en texte (mail, WhatsApp…) ---------- */
@@ -664,10 +669,11 @@ function texteRecette(r) {
   const portions = base && S.open === r.titre && S.portions ? S.portions : base;
   const ratio = base && portions ? portions / base : 1;
   const ings = DATA.ingredients[r.titre] || [];
-  const { temps, etapes } = etapesDe(r);
+  const { temps, infos, etapes } = etapesDe(r);
   const motsR = motsIngredients(r);
   const L = [r.titre.toUpperCase()];
-  if (portions) L.push('Pour ' + fmt(portions) + ' ' + (r.unitePortions || 'portions') + (Math.abs(ratio - 1) > 0.001 ? ' (recette d\'origine : ' + fmt(base) + ')' : ''));
+  if (portions) L.push('Pour ' + fmt(portions) + ' ' + (r.unitePortions || 'portions') + (Math.abs(ratio - 1) > 0.001 && !infos.length ? ' (recette d\'origine : ' + fmt(base) + ')' : ''));
+  infos.forEach(t => L.push('Recette d\'origine : ' + t.charAt(0).toLowerCase() + t.slice(1)));
   temps.forEach(t => L.push('Temps : ' + t));
   if (ings.length) { L.push('', 'INGRÉDIENTS'); ings.forEach(g => L.push('- ' + plain(ligne(g, ratio)).replace(/\s+/g, ' ').trim())); }
   if (etapes.length) { L.push('', 'PRÉPARATION'); etapes.forEach((e, k) => L.push((k + 1) + '. ' + plain(adapterTexte(e, ratio, motsR)))); }
@@ -691,7 +697,7 @@ function renderRecipe() {
   const base = num(r.portions);
   const ratio = base && S.portions ? S.portions / base : 1;
   const ings = DATA.ingredients[r.titre] || [];
-  const { temps, etapes } = etapesDe(r);
+  const { temps, infos, etapes } = etapesDe(r);
   const motsR = motsIngredients(r);
   const adapte = Math.abs(ratio - 1) > 0.001;
   const isUrl = s => /^https?:\/\//i.test(String(s || '').trim());
@@ -740,6 +746,7 @@ function renderRecipe() {
       ${etapes.length ? `
       <section>
         <h3>Préparation</h3>
+        ${infos.map(t => `<div class="time">🍽 Recette d'origine : ${esc(t.charAt(0).toLowerCase() + t.slice(1))}</div>`).join('')}
         ${temps.map(t => `<div class="time">⏱ ${esc(t)}</div>`).join('')}
         <button class="btn dark" data-act="pas" style="margin:4px 0 10px">👩‍🍳 ${cuisine && cuisine.titre === r.titre && cuisine.i != null ? 'Reprendre le pas à pas (étape ' + (cuisine.i + 1) + ')' : 'Mode pas à pas'}</button>
         ${adapte ? `<div class="adapt">Quantités adaptées pour ${fmt(S.portions)} ${esc(r.unitePortions)} (au lieu de ${fmt(base)}), y compris dans les étapes : <b class="sc">en orange</b>. Les temps de cuisson, eux, ne changent pas.</div>` : ''}
