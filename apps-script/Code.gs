@@ -265,20 +265,17 @@ function addRecette_(req) {
       sh.getRange(row, col).setValue(txt_(r.batch, 2000));
     }
 
-    // Ingrédients : rayon repris d'un ingrédient du même nom déjà présent, sinon « Autres »
+    // Ingrédients : rayon repris d'un ingrédient semblable déjà rangé, sinon deviné par mots-clés (voir rayonPour_)
     const si = ss.getSheetByName('Ingrédients');
     const last = lastRowA_(si);
-    const rayonDe = {};
-    if (last > 1) si.getRange(2, 1, last - 1, 7).getDisplayValues().forEach(x => {
-      if (x[3] && x[6]) rayonDe[norm_(x[3])] = x[6];
-    });
+    const connus = rayonsConnus_(last > 1 ? si.getRange(2, 1, last - 1, 7).getDisplayValues().map(x => [x[3], x[6]]) : []);
     const start = last + 1;
     ensureRows_(si, start + ings.length);
     si.getRange(start, 1, ings.length, 4).setValues(ings.map(i => {
       const q = String(i.q).replace(',', '.');
       return [titre, /^\d+(\.\d+)?$/.test(q) ? Number(q) : i.q, i.u, i.n];
     }));
-    si.getRange(start, 7, ings.length, 1).setValues(ings.map(i => [rayonDe[norm_(i.n)] || 'Autres']));
+    si.getRange(start, 7, ings.length, 1).setValues(ings.map(i => [rayonPour_(i.n, connus)]));
     SpreadsheetApp.flush();
     return { titre, statut: ligne[C.statut - 1] };
   });
@@ -329,13 +326,14 @@ function updateRecette_(req) {
     // Ingrédients : réécrits dans les lignes de l'ancienne recette, puis ajoutés à la suite si besoin
     const si = ss.getSheetByName('Ingrédients');
     const last = lastRowA_(si);
-    const lignes = [], rayonDe = {}, rayonRecette = {};
+    const lignes = [], rangees = [], rayonRecette = {};
     if (last > 1) si.getRange(2, 1, last - 1, 7).getDisplayValues().forEach((x, i) => {
-      if (x[3] && x[6]) rayonDe[norm_(x[3])] = x[6];
-      if (String(x[0]).trim() === ancien) { lignes.push(i + 2); if (x[3]) rayonRecette[norm_(x[3])] = x[6]; }
+      rangees.push([x[3], x[6]]);
+      if (String(x[0]).trim() === ancien) { lignes.push(i + 2); if (x[3] && x[6] && x[6] !== 'Autres') rayonRecette[norm_(x[3])] = x[6]; }
     });
+    const connus = rayonsConnus_(rangees);
     const valeur = i => { const q = String(i.q).replace(',', '.'); return /^\d+(\.\d+)?$/.test(q) ? Number(q) : i.q; };
-    const rayon = i => rayonRecette[norm_(i.n)] || rayonDe[norm_(i.n)] || 'Autres';
+    const rayon = i => rayonRecette[norm_(i.n)] || rayonPour_(i.n, connus);
     ings.forEach((i, k) => {
       let rr = lignes[k];
       if (!rr) { rr = lastRowA_(si) + 1; ensureRows_(si, rr); }
@@ -481,4 +479,52 @@ function saisonsTexte_(list) {
 
 function splitList_(s) {
   return String(s || '').split(',').map(x => x.trim()).filter(Boolean);
+}
+
+// ===== Rayon d'un ingrédient (liste de courses) =====
+// 1. même ingrédient déjà rangé dans une autre recette (nom exact, puis nom simplifié)
+// 2. sinon mots-clés (dictionnaire ci-dessous, du plus précis au plus général)
+// 3. sinon « Autres »
+const RAYON_MOTS_ = [
+  ['Conserves et sauces', ['lait de coco', 'creme de coco', 'concentre de tomate', 'coulis', 'tomate concassee', 'tomate pelee', 'pulpe de tomate', 'passata', 'en boite', 'en bocal', 'bocal', 'boite', 'conserve', 'bouillon', 'fond de veau', 'sauce', 'moutarde', 'ketchup', 'mayonnaise', 'tahini', 'puree de sesame', 'pate de sesame', 'pesto', 'olive', 'capre', 'cornichon', 'bolognaise', 'harissa', 'miso', 'pate de curry']],
+  ['Épices et huiles', ['herbe de provence', 'laurier', 'gingembre moulu', 'vinaigre', 'quatre-epices', 'cinq-epices', 'ras el hanout', 'garam masala', 'poudre de', 'origan seche', 'thym seche', 'basilic seche', 'persil seche', 'menthe seche', 'romarin seche', 'graine de cumin', 'graine de fenouil', 'graine de coriandre', 'graine de moutarde', 'noix de muscade', 'piment de cayenne', 'piment en poudre', 'piment en flocon', 'piment rouge concasse', 'flocon de piment', 'sel', 'poivre', 'huile', 'epice', 'paprika', 'cumin', 'curry', 'cannelle', 'muscade', 'curcuma', 'safran', 'vanille', 'piment d\'espelette', 'flocons de piment', 'cardamome', 'clou de girofle', 'badiane', 'zaatar', 'sumac', 'fleur de sel']],
+  ['Boissons', ['vin', 'biere', 'rhum', 'cognac', 'armagnac', 'calvados', 'porto', 'alcool', 'cidre', 'kirsch', 'liqueur']],
+  ['Boucherie et poissonnerie', ['boeuf', 'veau', 'porc', 'poulet', 'dinde', 'agneau', 'canard', 'foie gras', 'lardon', 'jambon', 'bacon', 'saucisse', 'chipolata', 'chorizo', 'viande', 'steak', 'escalope', 'filet mignon', 'poisson', 'saumon', 'cabillaud', 'colin', 'merlu', 'truite', 'maquereau', 'sardine', 'thon', 'crevette', 'gambas', 'saint-jacques', 'moule', 'haddock', 'lieu', 'dorade', 'bar', 'sole', 'anchois']],
+  ['Crèmerie et œufs', ['jaune d\'oeuf', 'blanc d\'oeuf', 'oeuf', 'beurre', 'lait', 'creme', 'yaourt', 'fromage', 'mozzarella', 'parmesan', 'ricotta', 'feta', 'cheddar', 'gruyere', 'emmental', 'comte', 'beaufort', 'chevre', 'burrata', 'mascarpone', 'philadelphia', 'roquefort', 'gorgonzola', 'pecorino', 'mimolette', 'reblochon', 'tofu', 'skyr', 'faisselle', 'cottage', 'lasagne fraiche', 'pate fraiche', 'gnocchi']],
+  ['Épicerie sèche', ['poudre d\'amande', 'poudre de noisette', 'abricot sec', 'raisin de corinthe', 'datte', 'cepe seche', 'champignon seche', 'tagliatelle fraiche', 'beurre de cacahuete', 'gnocchi longue conservation', 'farine', 'sucre', 'cassonade', 'levure', 'fecule', 'maizena', 'pate', 'lasagne', 'coquillette', 'spaghetti', 'tagliatelle', 'penne', 'fusilli', 'orecchiette', 'riz', 'semoule', 'boulgour', 'quinoa', 'lentille', 'pois chiche', 'pois casse', 'haricot sec', 'sarrasin', 'polenta', 'amande', 'noisette', 'noix', 'pistache', 'cacahuete', 'pignon', 'graine', 'sesame', 'chocolat', 'cacao', 'flocon d\'avoine', 'avoine', 'chapelure', 'biscuit', 'miel', 'sirop', 'raisin sec', 'datte seche', 'nouille', 'vermicelle', 'tortilla', 'galette']],
+  ['Fruits', ['citron', 'orange', 'pomme', 'poire', 'banane', 'framboise', 'fraise', 'myrtille', 'mure', 'cassis', 'mangue', 'ananas', 'peche', 'nectarine', 'abricot', 'prune', 'raisin', 'figue', 'grenade', 'clementine', 'mandarine', 'pamplemousse', 'cerise', 'kiwi', 'melon', 'pasteque', 'coing', 'rhubarbe', 'fruit']],
+  ['Légumes et herbes', ['pomme de terre', 'patate douce', 'haricot vert', 'petit pois', 'chou-fleur', 'chou', 'butternut', 'courge', 'potimarron', 'potiron', 'epinard', 'courgette', 'carotte', 'oignon', 'echalote', 'ail', 'poireau', 'celeri', 'brocoli', 'champignon', 'cepe', 'tomate', 'poivron', 'aubergine', 'navet', 'panais', 'betterave', 'radis', 'salade', 'laitue', 'roquette', 'mache', 'endive', 'fenouil', 'asperge', 'artichaut', 'persil', 'coriandre', 'basilic', 'menthe', 'aneth', 'ciboulette', 'cerfeuil', 'thym', 'romarin', 'sauge', 'estragon', 'origan', 'gingembre', 'citronnelle', 'piment', 'kale', 'blette', 'cresson', 'avocat', 'concombre', 'mais', 'legume', 'herbe', 'topinambour', 'oseille', 'pousse']],
+  ['Autres', ['eau']]
+];
+const normRayon_ = s => String(s || '').toLowerCase().normalize('NFD').replace(/[̀-ͯ]/g, '').replace(/œ/g, 'oe').replace(/æ/g, 'ae').replace(/[’]/g, "'").trim();
+// Nom simplifié : sans parenthèses ni précisions après la virgule, sans adjectifs de taille, au singulier
+function nomSimple_(n) {
+  return normRayon_(n).replace(/\(.*?\)/g, ' ').split(',')[0]
+    .replace(/^(\d+\s*)?(gros|grosse|petit|petite|beau|belle|moyen|moyenne|bon|bonne|de|d'|du|des|la|le|les|l')\s+/g, '')
+    .split(/\s+/).filter(Boolean).map(w => w.length > 3 ? w.replace(/(s|x)$/, '') : w).join(' ').trim();
+}
+// Le mot-clé trouvé le plus tôt dans le nom l'emporte (le nom principal vient en tête : « sucre en poudre »),
+// à position égale le plus long (« lait de coco » plutôt que « lait »)
+function rayonMotsCles_(n) {
+  const t = ' ' + nomSimple_(n).replace(/[^a-z0-9' -]/g, ' ').replace(/\s+/g, ' ') + ' ';
+  let best = null;
+  RAYON_MOTS_.forEach(([rayon, mots]) => mots.forEach(m => {
+    const rx = new RegExp("(^|[ '])" + m.replace(/-/g, '[- ]').split(' ').map(w => w + '(?:s|x)?').join(' ') + "(?=[ ,'-])");
+    const r = rx.exec(t);
+    if (r && (!best || r.index < best.pos || (r.index === best.pos && m.length > best.len))) best = { pos: r.index, len: m.length, rayon };
+  }));
+  if (/ (en conserve|en boite|en bocal|a l'huile) /.test(t) && (!best || best.rayon !== 'Épices et huiles' || best.pos > 1)) return 'Conserves et sauces';
+  return best ? best.rayon : '';
+}
+// rangees : lignes [nom, rayon] déjà présentes dans l'onglet Ingrédients
+function rayonsConnus_(rangees) {
+  const exact = {}, simple = {};
+  rangees.forEach(([n, r]) => {
+    if (!n || !r || r === 'Autres') return;
+    exact[normRayon_(n)] = r; simple[nomSimple_(n)] = r;
+  });
+  return { exact, simple };
+}
+function rayonPour_(n, connus) {
+  return connus.exact[normRayon_(n)] || connus.simple[nomSimple_(n)] || rayonMotsCles_(n) || 'Autres';
 }
