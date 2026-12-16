@@ -1126,14 +1126,18 @@ function suggestionsBatch(seeds, max) {
     return { r, score, raisons, ok: communs.size || fort };
   }).filter(x => x.score >= 2.5 && x.ok && x.raisons.length).sort((a, b) => b.score - a.score).slice(0, max || 5);
 }
-function batchHtml(list, titre) {
+// repliable : bloc fermé par défaut (Menu & courses), pour ne pas repousser la liste de courses vers le bas
+function batchHtml(list, titre, repliable) {
   if (!list.length) return '';
-  return `<div class="batch"><div class="batch-h">💡 ${titre}</div>
-    ${list.map(x => `<div class="batch-i">
+  const items = list.map(x => `<div class="batch-i">
       <div class="name" data-act="open" data-t="${esc(x.r.titre)}"><b>${esc(x.r.titre)}</b><small>${esc(x.raisons.join(' · '))}</small></div>
       <button class="go" data-act="batchAdd" data-t="${esc(x.r.titre)}">＋ Menu</button>
-      <button class="x" data-act="batchHide" data-t="${esc(x.r.titre)}" title="Ne plus proposer cette semaine">✕</button></div>`).join('')}</div>`;
+      <button class="x" data-act="batchHide" data-t="${esc(x.r.titre)}" title="Ne plus proposer cette semaine">✕</button></div>`).join('');
+  if (repliable) return `<details class="batch" id="batchRepli" ${S.batchOuvert ? 'open' : ''}><summary class="batch-h">💡 ${titre} (${list.length})</summary>${items}</details>`;
+  return `<div class="batch"><div class="batch-h">💡 ${titre}</div>${items}</div>`;
 }
+// Garde le bloc ouvert ou fermé quand l'écran se redessine (ajout au menu, ✕…)
+document.addEventListener('toggle', e => { if (e.target && e.target.id === 'batchRepli') S.batchOuvert = e.target.open; }, true);
 
 /* ---------- Liste de courses ---------- */
 const itemKey = (rayon, nom, unite) => [rayon, nom, unite].map(norm).join('|');
@@ -1214,7 +1218,7 @@ function renderCourses() {
           <select class="field" id="addLibreJ" style="flex:0 0 30%">${JOURS.map(([j, l]) => `<option value="${j}" ${S.libreJour === j ? 'selected' : ''}>${l}</option>`).join('')}</select>
           <button class="go" data-act="addLibre">＋</button>
         </div>
-        ${batchHtml(suggestionsBatch(menuR().map(x => x.titre), 5), 'Idées batch cooking : à cuisiner en même temps')}
+        ${batchHtml(suggestionsBatch(menuR().map(x => x.titre), 5), 'Idées batch cooking', true)}
       </section>
 
       <section>

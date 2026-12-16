@@ -220,3 +220,9 @@ ul.ing li.cklist{cursor:default;align-items:center}
 .ckzone .box{margin-top:0;width:26px;height:26px}
 .row.menu small.achat{color:var(--accent);font-weight:600}
 .row.menu small.achat.ok{color:var(--ok)}
+
+details.batch > summary{cursor:pointer;margin-bottom:0;list-style:none;display:flex;align-items:center;justify-content:space-between}
+details.batch > summary::-webkit-details-marker{display:none}
+details.batch > summary::after{content:'▾';font-size:16px;transition:transform .2s}
+details.batch[open] > summary{margin-bottom:4px}
+details.batch[open] > summary::after{transform:rotate(180deg)}
